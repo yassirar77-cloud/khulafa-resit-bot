@@ -36,6 +36,7 @@ the free fixes but never makes the extra model call.
 """
 from __future__ import annotations
 
+import difflib
 import logging
 import os
 import re
@@ -96,6 +97,14 @@ def enabled() -> bool:
 
 def reread_enabled() -> bool:
     return enabled() and os.environ.get("OCR_REREAD", "on").strip().lower() not in (
+        "off", "0", "false", "no")
+
+
+def conflict_review_enabled() -> bool:
+    """A bill whose lines still do not add up to its total after every fix
+    goes to manual review, whatever the audit said. ``OCR_CONFLICT_REVIEW=off``
+    lets such bills save on the audit's confidence as before."""
+    return enabled() and os.environ.get("OCR_CONFLICT_REVIEW", "on").strip().lower() not in (
         "off", "0", "false", "no")
 
 
@@ -327,6 +336,74 @@ def fix_date(value: Any, today: date | None = None,
     return fixed.isoformat(), f"date {current.isoformat()}→{fixed.isoformat()}"
 
 
+# --- Khulafa POS payout slips: the date is printed month first ------------------
+
+# "==== 1 PAYOUT 12/9/2026 6:15:40 PM====" is the POS printing 9 December in
+# US order. Read day-first it became 12 September (#20559), and 11/12/2026
+# became 11 February. The OCR often mangles the word itself ("PAYO", "PAYC",
+# "PAYCII"), so the line is recognised by PAY... followed by a date and a
+# seconds-precise AM/PM time, which only the POS prints. That date wins.
+_PAYOUT_DATE_RE = re.compile(
+    r"\bPAY\S{0,6}\W{0,4}(\d{1,2})\s*/\s*(\d{1,2})\s*/\s*(\d{4})\s+"
+    r"\d{1,2}:\d{2}:\d{2}\s*[AP]\.?M", re.IGNORECASE)
+
+
+def payout_slip_date(raw_text: Any) -> date | None:
+    """The month-first date of a Khulafa POS payout slip, or ``None``."""
+    if not isinstance(raw_text, str):
+        return None
+    m = _PAYOUT_DATE_RE.search(raw_text)
+    if not m:
+        return None
+    month, day, year = (int(g) for g in m.groups())
+    try:
+        return date(year, month, day)
+    except ValueError:
+        return None
+
+
+# --- merchant names that are not a supplier --------------------------------------
+
+# Printed labels of the bill forms the model has returned as the shop name:
+# "PELANGGAN/SUB-DEALER" (read as PELAJARAN/SUB-DEALER), "TANDATANGAN"
+# (YANDATANGAN), and the like. Compared after dropping everything but letters.
+_FORM_LABELS = (
+    "TANDATANGAN", "TANDATANGANPELANGGAN", "PELANGGAN", "PELANGGANSUBDEALER",
+    "SUBDEALER", "CASHBILL", "CASHSALES", "INVOICE", "TAXINVOICE", "BILL",
+    "RESIT", "RECEIPT", "DELIVERYORDER", "RECEIVEDBY", "DITERIMAOLEH",
+    "SIGNATURE", "CUSTOMERSIGNATURE", "COMPANYCHOP", "JUMLAH", "TOTAL",
+    "TARIKH", "DATE", "MS", "TO", "INBOIS", "INBOISTUNAI", "TUNAI", "CASH",
+    "UNICORN", "UNKNOWN",
+)
+_LETTERS_RE = re.compile(r"[^A-Z]")
+
+
+def _is_form_label(name: str) -> bool:
+    letters = _LETTERS_RE.sub("", name.upper())
+    if not letters:
+        return True
+    if letters in _FORM_LABELS:
+        return True
+    if len(letters) < 6:
+        return False
+    return any(len(label) >= 6
+               and difflib.SequenceMatcher(None, letters, label).ratio() >= 0.8
+               for label in _FORM_LABELS)
+
+
+def clean_merchant(merchant: Any, raw_text: Any = None) -> tuple[Any, str | None]:
+    """``(merchant, note)``. A printed form label read as the shop name
+    becomes ``None`` (the bill then counts as "no merchant", which goes to a
+    person, instead of a made-up supplier). ``note`` is ``None`` when nothing
+    changed. ``raw_text`` is accepted for future checks and unused today."""
+    if not isinstance(merchant, str) or not merchant.strip():
+        return merchant, None
+    name = merchant.strip()
+    if _is_form_label(name):
+        return None, f"merchant {name!r} is a form label, cleared"
+    return merchant, None
+
+
 # --- step 1: fixes that need no model call -------------------------------------
 
 def pre_check(parsed: dict, today: date | None = None) -> list[str]:
@@ -354,7 +431,21 @@ def pre_check(parsed: dict, today: date | None = None) -> list[str]:
             parsed["total"] = fixed
             notes.append(f"total {total:g}→{fixed:g} (decimal point)")
 
+    merchant, merchant_note = clean_merchant(parsed.get("merchant"), parsed.get("raw_text"))
+    if merchant_note:
+        parsed["merchant"] = merchant
+        notes.append(merchant_note)
+
     current = parsed.get("receipt_date") or parsed.get("date")
+    payout = payout_slip_date(parsed.get("raw_text"))
+    day = today or today_my()
+    if payout is not None and \
+            day - timedelta(days=DATE_RECENT_DAYS) <= payout <= day + timedelta(days=DATE_FUTURE_DAYS):
+        if _to_date(current) != payout:
+            parsed["receipt_date"] = payout.isoformat()
+            parsed["date"] = payout.isoformat()
+            notes.append(f"date {current}→{payout.isoformat()} (payout slip, month first)")
+        return notes
     fixed_date, date_note = fix_date(current, today, parsed.get("raw_text"))
     if date_note:
         parsed["receipt_date"] = fixed_date

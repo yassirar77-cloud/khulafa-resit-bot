@@ -51,6 +51,7 @@ from pending_review import (
     build_review_reason,
     is_duplicate_review,
     resolve_confidence,
+    review_confidence_floor,
     serialize_parsed_for_review,
     should_queue,
 )
@@ -334,7 +335,21 @@ OCR_PROMPT = (
     "name printed at the top of the document over any customer or 'Bill To' "
     "name. If the merchant is ambiguous, use the most prominent letterhead.\n\n"
     "Date guidance: Malaysian dates are typically DD/MM/YYYY or DD-MM-YY. "
-    "Convert to YYYY-MM-DD; if only two-digit year, assume 20YY.\n\n"
+    "Convert to YYYY-MM-DD; if only two-digit year, assume 20YY. EXCEPTION: "
+    "the Khulafa POS payout slip line \"==== 1 PAYOUT 12/9/2026 6:15:40 PM\" "
+    "is MONTH/DAY/YEAR (that example is 2026-12-09).\n\n"
+    "Buyer vs seller: Restoran Khulafa / Nasi Kandar Khulafa / Khulafa Bistro "
+    "/ Khulafa Signature is the BUYER. When a Khulafa payout slip or stamp "
+    "sits on top of a supplier bill, the merchant is the supplier on the "
+    "bill underneath. Never return a printed form label (M/S, TANDATANGAN, "
+    "PELANGGAN/SUB-DEALER, CASH BILL, INVOICE, COMPANY CHOP) as the "
+    "merchant; use null if no shop name is printed or written.\n\n"
+    "Pre-printed forms: many bills (spice lists, ice, gas, bakery forms) "
+    "print every product. Include ONLY lines with a handwritten or ticked "
+    "quantity or amount. Ignore struck-out rows and lines marked FOC / free "
+    "(or give them price 0). Ticks, slashes and dashes next to an amount are "
+    "not digits. Check each line: qty x unit price must equal its amount, "
+    "and the lines must add up to the total; re-read the digits if not.\n\n"
     "Total guidance: pick the final amount payable (look for GRAND TOTAL, "
     "TOTAL, JUMLAH, or AMOUNT DUE). Numbers may use commas as thousand "
     "separators; return as a plain number (e.g. 1234.50, not \"1,234.50\").\n\n"
@@ -1353,6 +1368,14 @@ async def run_verification(image_bytes: bytes, parsed: dict) -> tuple[dict, str]
     # discount lines the re-read found are taken off the total first.
     math_total = ocr_smart.math_total(parsed) if smart else _to_float(parsed.get("total"))
     final = resolve_confidence(verdict, confidence, parsed.get("items"), math_total)
+    # Lines that still do not add up to the total after every fix: a person
+    # checks it, whatever the audit said (a photo check found the audit had
+    # CONFIRMED such bills with wrong totals). OCR_CONFLICT_REVIEW=off undoes.
+    conflict = smart and ocr_smart.conflict_review_enabled() \
+        and ocr_smart.parsed_state(parsed) == "conflict"
+    if conflict and final is not None and final >= review_confidence_floor():
+        final = review_confidence_floor() - 1
+        smart_notes.append("lines do not add up to the total: sent to review")
 
     smart_text = ocr_smart.summarize(smart_notes)
     stored_notes = [notes] if notes else []
