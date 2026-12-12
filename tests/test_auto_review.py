@@ -139,6 +139,16 @@ class BotWiring(unittest.TestCase):
         body = self.src[idx:self.src.index("def _review_keyboard(")]
         self.assertIn("resolve_confidence(", body)
 
+    def test_lines_not_adding_up_go_to_review(self):
+        # A bill whose lines still disagree with its total after every fix is
+        # pushed below the review floor, whatever the audit said.
+        idx = self.src.index("async def run_verification(")
+        body = self.src[idx:self.src.index("def _review_keyboard(")]
+        self.assertIn("conflict_review_enabled()", body)
+        self.assertIn('parsed_state(parsed) == "conflict"', body)
+        self.assertIn("review_confidence_floor() - 1", body)
+        self.assertLess(body.index("resolve_confidence("), body.index("review_confidence_floor() - 1"))
+
     def test_route_to_review_dedups(self):
         idx = self.src.index("async def route_to_review(")
         body = self.src[idx:idx + 1200]

@@ -375,3 +375,66 @@ class BotWiring(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PayoutSlipDate(unittest.TestCase):
+    """The Khulafa POS prints payout slips month first (#20559, #20774)."""
+
+    def test_month_first_read(self):
+        self.assertEqual(smart.payout_slip_date("==== 1 PAYOUT 12/9/2026 6:15:40 PM==="),
+                         date(2026, 12, 9))
+
+    def test_mangled_word_still_read(self):
+        self.assertEqual(smart.payout_slip_date("==== 1 PAYC 11/12/2026 6:05:00 PM="),
+                         date(2026, 11, 12))
+
+    def test_ordinary_bill_date_untouched(self):
+        self.assertIsNone(smart.payout_slip_date("Date: 12/9/2026"))
+        self.assertIsNone(smart.payout_slip_date(None))
+
+    def test_pre_check_sets_payout_date(self):
+        parsed = {"merchant": "NASI KANDAR KHULAFA", "total": 200.0, "items": [],
+                  "date": "2026-09-12", "receipt_date": "2026-09-12",
+                  "raw_text": "NASI KANDAR KHULAFA\n==== 1 PAYOUT 12/9/2026 6:15:40 PM===\n"
+                              "TO PAY TO TOM AM SALARY BY CASH 200.00"}
+        notes = smart.pre_check(parsed, today=date(2026, 12, 10))
+        self.assertEqual(parsed["receipt_date"], "2026-12-09")
+        self.assertTrue(any("payout slip" in n for n in notes))
+
+    def test_payout_date_far_from_today_left_alone(self):
+        parsed = {"total": 20.0, "items": [], "receipt_date": "2026-12-09",
+                  "raw_text": "==== 1 PAYOUT 12/9/2026 6:15:40 PM==="}
+        smart.pre_check(parsed, today=date(2027, 3, 1))
+        self.assertEqual(parsed["receipt_date"], "2026-12-09")
+
+
+class MerchantFormLabels(unittest.TestCase):
+    """Printed form labels read as the shop name (#19013, #19946)."""
+
+    def test_labels_cleared(self):
+        for name in ("PELAJARAN/SUB-DEALER", "YANDATANGAN", "M/S", "CASH BILL",
+                     "INBOIS / TUNAI", "COMPANY CHOP"):
+            merchant, note = smart.clean_merchant(name)
+            self.assertIsNone(merchant, name)
+            self.assertIsNotNone(note)
+
+    def test_real_suppliers_kept(self):
+        for name in ("EVEREST AISVARAM SDN. BHD.", "BESTARI FARM (M) SDN BHD",
+                     "DIAMOND BALL", "RESTORAN KHULAFA", "SAIDA", "PASAR MINI A M",
+                     "NASI LEMAK CIK PYA", "SUN RISE SA ENTERPRISE", "GENERAL CASH VOUCHER"):
+            self.assertEqual(smart.clean_merchant(name), (name, None))
+
+    def test_pre_check_clears_label(self):
+        parsed = bill(merchant="YANDATANGAN")
+        notes = smart.pre_check(parsed, today=TODAY)
+        self.assertIsNone(parsed["merchant"])
+        self.assertTrue(any("form label" in n for n in notes))
+
+
+class ConflictReviewSwitch(unittest.TestCase):
+    def test_default_on_and_switch_off(self):
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("OCR_CONFLICT_REVIEW", None)
+            self.assertTrue(smart.conflict_review_enabled())
+        with mock.patch.dict(os.environ, {"OCR_CONFLICT_REVIEW": "off"}):
+            self.assertFalse(smart.conflict_review_enabled())
