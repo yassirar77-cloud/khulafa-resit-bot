@@ -102,6 +102,7 @@ from backfill_items import (
 )
 import analytics
 import bill_analysis
+import broadcast
 import cashier_names
 import digest
 import director_ask
@@ -3383,6 +3384,7 @@ HELP_TEXT = (
     "/questions_now — which manager questions are still unanswered\n"
     "/cashier — cashier on shift per outlet group; /cashier SEK20 night Ismath to change\n"
     "/ping_managers — test message to every outlet group (director only)\n"
+    "/hantar_semua <note> — send one note to every outlet group (preview first, director only)\n"
     "/lang SEK20 morning tamil — language a cashier reads\n"
     "/staff_preview <check-in> — preview the natural check-in now\n"
     "/staff_samples [n] [check-in] — Tamil samples with back-translations (with a check-in: Tamil + BM, pass rate)\n"
@@ -6815,6 +6817,104 @@ async def ping_managers_command(update: Update,
     )
 
 
+async def _broadcast_rows() -> list:
+    return await asyncio.to_thread(
+        lambda: supabase.table(manager_registration.MANAGERS_TABLE)
+        .select("*").execute().data or []
+    )
+
+
+async def hantar_semua_command(update: Update,
+                               context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Director-only: preview one note for every outlet group. Nothing is
+    sent until the director presses Hantar on the preview."""
+    message = update.effective_message
+    if not message or not is_reviewer(_command_owner_id(update)):
+        return
+    chat = update.effective_chat
+    if chat is not None and chat.type != "private":
+        await message.reply_text("DM me /hantar_semua in a private chat.")
+        return
+    text = broadcast.extract_text(message.text)
+    error = broadcast.validate(text)
+    if error:
+        await message.reply_text(error)
+        return
+    try:
+        rows = await _broadcast_rows()
+    except Exception:
+        logger.exception("hantar_semua: could not read outlet_managers")
+        await message.reply_text("⚠️ Could not read outlet_managers — see logs.")
+        return
+    groups, skipped = broadcast.targets(rows)
+    if not groups:
+        await message.reply_text("No outlet groups registered in outlet_managers.")
+        return
+    token = broadcast.new_token()
+    context.user_data[broadcast.PENDING_KEY] = {"token": token, "text": text}
+    keyboard = InlineKeyboardMarkup([[
+        InlineKeyboardButton("✅ Hantar", callback_data=broadcast.callback_data(token, "yes")),
+        InlineKeyboardButton("✖️ Batal", callback_data=broadcast.callback_data(token, "no")),
+    ]])
+    await message.reply_text(
+        broadcast.format_preview(text, groups, skipped), reply_markup=keyboard,
+    )
+
+
+async def hantar_semua_callback(update: Update,
+                                context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Hantar / Batal on a /hantar_semua preview. Sends only the note that
+    this preview showed, once."""
+    query = update.callback_query
+    if query is None:
+        return
+    await query.answer()
+    user_id = query.from_user.id if query.from_user else None
+    if not is_reviewer(user_id):
+        logger.info("Ignoring hantar_semua callback from non-reviewer %s", user_id)
+        return
+    parsed = broadcast.parse_callback(query.data)
+    if parsed is None:
+        return
+    token, choice = parsed
+    with contextlib.suppress(Exception):
+        await query.edit_message_reply_markup(reply_markup=None)
+    pending = context.user_data.get(broadcast.PENDING_KEY) or {}
+    if pending.get("token") != token:
+        await _callback_reply(
+            query, context,
+            "This preview is no longer current, so nothing was sent. "
+            "Run /hantar_semua again.",
+        )
+        return
+    context.user_data.pop(broadcast.PENDING_KEY, None)
+    if choice != "yes":
+        await _callback_reply(query, context, "Cancelled — nothing was sent.")
+        return
+    try:
+        rows = await _broadcast_rows()
+    except Exception:
+        logger.exception("hantar_semua: could not read outlet_managers")
+        await _callback_reply(query, context,
+                              "⚠️ Could not read outlet_managers — nothing was sent.")
+        return
+    groups, _skipped = broadcast.targets(rows)
+    results = []
+    for code, chat_id in groups:
+        try:
+            sent = await context.bot.send_message(chat_id=chat_id, text=pending["text"])
+            logger.info("hantar_semua: outlet=%s chat=%s delivered message_id=%s",
+                        code, chat_id, sent.message_id)
+            results.append((code, True, ""))
+        except TelegramError as e:
+            new_id = getattr(e, "new_chat_id", None)
+            logger.warning("hantar_semua: outlet=%s chat=%s FAILED %s: %s",
+                           code, chat_id, type(e).__name__, e)
+            detail = f"group moved, new chat id {new_id}" if new_id else str(e)
+            results.append((code, False, detail))
+    await _callback_reply(query, context, broadcast.format_results(results))
+
+
 async def lang_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """Director-only: set the language a cashier reads, per outlet and shift.
     ``/lang SEK20 morning tamil``; ``/lang`` alone lists everyone."""
@@ -9923,6 +10023,9 @@ async def run_bot() -> None:
     app.add_handler(CommandHandler("questions_now", questions_now_command))
     app.add_handler(CommandHandler("cashier", cashier_command))
     app.add_handler(CommandHandler("ping_managers", ping_managers_command))
+    app.add_handler(CommandHandler(broadcast.COMMAND, hantar_semua_command))
+    app.add_handler(CommandHandler(broadcast.ALIAS, hantar_semua_command))
+    app.add_handler(CallbackQueryHandler(hantar_semua_callback, pattern=broadcast.CALLBACK_PATTERN))
     app.add_handler(CommandHandler("lang", lang_command))
     app.add_handler(CommandHandler("staff_preview", staff_preview_command))
     app.add_handler(CommandHandler("staff_samples", staff_samples_command))
