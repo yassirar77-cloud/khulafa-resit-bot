@@ -59,6 +59,18 @@ class OutletGroupsWiring(unittest.TestCase):
             body = _block(self.src, f"async def {fn}(")
             self.assertIn("is_reviewer(_command_owner_id(update))", body)
 
+    def test_broadcast_is_director_only_and_waits_for_hantar(self):
+        self.assertIn("CommandHandler(broadcast.COMMAND, hantar_semua_command)", self.src)
+        self.assertIn("CallbackQueryHandler(hantar_semua_callback, pattern=broadcast.CALLBACK_PATTERN)", self.src)
+        cmd = _block(self.src, "async def hantar_semua_command(")
+        self.assertIn("is_reviewer(_command_owner_id(update))", cmd)
+        # The command only previews; sending happens on the button.
+        self.assertNotIn("context.bot.send_message", cmd)
+        cb = _block(self.src, "async def hantar_semua_callback(")
+        self.assertIn("is_reviewer(user_id)", cb)
+        self.assertIn('pending.get("token") != token', cb)
+        self.assertLess(cb.index('if choice != "yes"'), cb.index("context.bot.send_message"))
+
 
 if __name__ == "__main__":
     unittest.main()
