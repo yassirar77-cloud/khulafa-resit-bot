@@ -129,6 +129,7 @@ import telegram_io
 import key_stock_daily
 import item_sales_watch
 import demand_forecast
+import reference_shop
 import missing_bills
 import monthly_consumption
 import human_touch
@@ -3378,6 +3379,8 @@ HELP_TEXT = (
     "/cook_plan_now — today's per-outlet cook quantities forecast from the "
     "shop's own sales history\n"
     "/forecast_accuracy [days] — how close those forecasts have been\n"
+    "/benchmark [outlet] [days] — each shop's leftover rate vs the reference "
+    "shop (HJ Sharfuddin); /benchmark ref shows the reference numbers\n"
     "\n"
     "Questions:\n"
     "/questions_now — which manager questions are still unanswered\n"
@@ -9101,6 +9104,10 @@ def _gather_cook_plans(today=None) -> dict:
     # acting on, /cook_plan_now stays a preview — every plan routes to the owner
     # with the [TEST] prefix instead of reaching a kitchen.
     bundle["enabled"] = wmr.delivery_enabled() and demand_forecast.cook_plan_enabled()
+    # The plan compares a shop with itself; this holds it against the reference
+    # shop, so a shop whose *usual* is too loose is named as well.
+    bundle["benchmark"] = reference_shop.format_report(
+        reference_shop.gather(supabase, today=today), only_over=True)
     return bundle
 
 
@@ -9174,6 +9181,13 @@ async def post_cook_plans(application: Application, *,
     if summary:
         with contextlib.suppress(Exception):
             await application.bot.send_message(chat_id=ALERT_CHAT_ID, text=summary)
+    # A 28-day rate barely moves day to day: weekly (Monday) on the schedule,
+    # always on a manual /cook_plan_now.
+    if bundle.get("benchmark") and (
+            notify_chat_id is not None or _my_today().weekday() == 0):
+        with contextlib.suppress(Exception):
+            await application.bot.send_message(
+                chat_id=ALERT_CHAT_ID, text=bundle["benchmark"])
     if notify_chat_id is not None and not entries:
         note = (
             f"✅ No cook plan for {bundle.get('business_date') or 'today'} — "
@@ -9226,6 +9240,30 @@ async def forecast_accuracy_command(update: Update,
         demand_forecast.accuracy_report, supabase, days
     )
     await message.reply_text(text or "No forecast accuracy data yet.")
+
+
+async def benchmark_command(update: Update,
+                            context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Owner-only: each outlet's leftover rate vs the reference shop.
+    ``/benchmark`` (all outlets, 28 days), ``/benchmark SEK20``, ``/benchmark
+    SEK20 60``, ``/benchmark ref`` (the reference shop's own numbers)."""
+    message = update.effective_message
+    if not message or not is_reviewer(_command_owner_id(update)):
+        return
+    args = list(context.args or [])
+    if args and args[0].lower() in ("ref", "reference"):
+        await message.reply_text(
+            reference_shop.format_reference() or "No reference shop data loaded.")
+        return
+    days, outlet = reference_shop.DEFAULT_DAYS, None
+    for arg in args:
+        if arg.isdigit():
+            days = max(reference_shop.MIN_DAYS, min(180, int(arg)))
+        else:
+            outlet = arg.upper()
+    text = await asyncio.to_thread(
+        reference_shop.report, supabase, days, None, outlet)
+    await message.reply_text(text)
 
 
 # === Overbuying watch (sales down, orders not) ==============================
@@ -9920,6 +9958,7 @@ async def run_bot() -> None:
     app.add_handler(CommandHandler("slow_items_now", slow_items_now_command))
     app.add_handler(CommandHandler("cook_plan_now", cook_plan_now_command))
     app.add_handler(CommandHandler("forecast_accuracy", forecast_accuracy_command))
+    app.add_handler(CommandHandler("benchmark", benchmark_command))
     app.add_handler(CommandHandler("questions_now", questions_now_command))
     app.add_handler(CommandHandler("cashier", cashier_command))
     app.add_handler(CommandHandler("ping_managers", ping_managers_command))
