@@ -1,0 +1,169 @@
+{
+  "shop": "HJ SHARFUDDIN",
+  "source": [
+    "HJ_SHARFUDDIN_OPERATIONS_FOCUSED_2026_v4_1.xlsx",
+    "HJ_SHARFUDDIN_DAILY_SHEET_DECEMBER_2026_FINAL_1.xlsx"
+  ],
+  "period": {
+    "monthly": "January 2026 – November 2026",
+    "daily": "2026-12-01 – 2026-12-16"
+  },
+  "definitions": {
+    "leftover_rate": "balance at close ÷ cooked (morning + night); fish also counts broken and returned pieces",
+    "night_cook_share": "night cook ÷ (morning + night cook)",
+    "bought_vs_cooked": "pieces bought ÷ pieces cooked over the same days"
+  },
+  "items": {
+    "ayam_bawang": {
+      "sheet_names": [
+        "A.BAWANG"
+      ],
+      "sample_days": 316,
+      "sample_months": 11,
+      "night_cook_share": 0.2026,
+      "median_cooked_per_day_dec": 102.5,
+      "leftover_rate": 0.0534,
+      "leftover_rate_month_min": 0.0256,
+      "leftover_rate_month_max": 0.089
+    },
+    "ayam_goreng": {
+      "sheet_names": [
+        "A.GORENG"
+      ],
+      "sample_days": 16,
+      "sample_months": 0,
+      "night_cook_share": 0.4405,
+      "median_cooked_per_day_dec": 5.0,
+      "leftover_rate": null,
+      "note": "balance is not recorded on the sheet for this dish"
+    },
+    "ayam_kari_rendang": {
+      "sheet_names": [
+        "A.RENDANG",
+        "A.KARI",
+        "A.KURMA"
+      ],
+      "sample_days": 16,
+      "sample_months": 0,
+      "night_cook_share": 0.1491,
+      "median_cooked_per_day_dec": 19.0,
+      "leftover_rate": 0.0932,
+      "leftover_rate_month_min": null,
+      "leftover_rate_month_max": null
+    },
+    "ayam_madu": {
+      "sheet_names": [
+        "A.MADU"
+      ],
+      "sample_days": 16,
+      "sample_months": 0,
+      "night_cook_share": 0.0,
+      "median_cooked_per_day_dec": 3.0,
+      "leftover_rate": 0.25,
+      "leftover_rate_month_min": null,
+      "leftover_rate_month_max": null
+    },
+    "daging": {
+      "sheet_names": [
+        "DAGING"
+      ],
+      "sample_days": 316,
+      "sample_months": 11,
+      "night_cook_share": 0.0055,
+      "median_cooked_per_day_dec": 1400.0,
+      "leftover_rate": 0.3698,
+      "leftover_rate_month_min": 0.3117,
+      "leftover_rate_month_max": 0.4604
+    },
+    "ikan_goreng": {
+      "sheet_names": [
+        "IKAN"
+      ],
+      "sample_days": 275,
+      "sample_months": 9,
+      "night_cook_share": 0.0755,
+      "median_cooked_per_day_dec": 16.0,
+      "leftover_rate": 0.2444,
+      "leftover_rate_month_min": 0.2088,
+      "leftover_rate_month_max": 0.3066
+    },
+    "kambing": {
+      "sheet_names": [
+        "KAMBING"
+      ],
+      "sample_days": 316,
+      "sample_months": 11,
+      "night_cook_share": 0.1801,
+      "median_cooked_per_day_dec": 7500.0,
+      "leftover_rate": 0.1401,
+      "leftover_rate_month_min": 0.1215,
+      "leftover_rate_month_max": 0.1605
+    },
+    "telur_ikan": {
+      "sheet_names": [
+        "T.IKAN"
+      ],
+      "sample_days": 16,
+      "sample_months": 0,
+      "night_cook_share": 0.2218,
+      "median_cooked_per_day_dec": 1600.0,
+      "leftover_rate": 0.1331,
+      "leftover_rate_month_min": null,
+      "leftover_rate_month_max": null
+    }
+  },
+  "other_dishes": {
+    "BRIYANI": {
+      "leftover_rate": null,
+      "night_cook_share": 0.0,
+      "sample_days": 16
+    },
+    "K.PURUT": {
+      "leftover_rate": 0.3746,
+      "night_cook_share": 0.0,
+      "sample_days": 16
+    },
+    "LAMBSHANK": {
+      "leftover_rate": 0.7143,
+      "night_cook_share": 0.0,
+      "sample_days": 16
+    },
+    "SOTONG": {
+      "leftover_rate": 0.2056,
+      "night_cook_share": 0.1662,
+      "sample_days": 16
+    },
+    "T.SOTONG": {
+      "leftover_rate": 0.3035,
+      "night_cook_share": 0.0407,
+      "sample_days": 16
+    }
+  },
+  "buying": {
+    "item": "ayam_bawang",
+    "days": 16,
+    "bought_pcs": 1640.0,
+    "cooked_pcs": 1681.0,
+    "bought_vs_cooked": 0.9756,
+    "buy_days": 16,
+    "median_bags_per_buy": 2.5,
+    "pcs_per_bag": 40
+  },
+  "oil": {
+    "unit": "units (as written on the sheet)",
+    "months": 11,
+    "used_per_day": 6.56,
+    "used_per_day_min": 6.28,
+    "used_per_day_max": 6.81,
+    "station_share": {
+      "kitchen": 0.5051,
+      "nasi_kandar": 0.1616,
+      "roti": 0.1051,
+      "tomyam": 0.0924,
+      "tosai": 0.052,
+      "mamak": 0.0419,
+      "western": 0.0096,
+      "naan": 0.0323
+    }
+  }
+}
